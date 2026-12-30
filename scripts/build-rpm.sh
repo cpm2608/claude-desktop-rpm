@@ -273,6 +273,23 @@ echo "==> Extracting .deb payload..." >&2
     tar -xf "${DATA_TAR}" -C "${EXTRACTED_DIR}"
 )
 
+# Embed signed DNF repository config and public GPG key so 'dnf update' works automatically
+if [[ -f "${REPO_ROOT}/gpg-key.asc" ]]; then
+    mkdir -p "${EXTRACTED_DIR}/etc/pki/rpm-gpg" "${EXTRACTED_DIR}/etc/yum.repos.d"
+    cp -f "${REPO_ROOT}/gpg-key.asc" "${EXTRACTED_DIR}/etc/pki/rpm-gpg/RPM-GPG-KEY-claude-desktop-rpm"
+    chmod 644 "${EXTRACTED_DIR}/etc/pki/rpm-gpg/RPM-GPG-KEY-claude-desktop-rpm"
+    cat > "${EXTRACTED_DIR}/etc/yum.repos.d/claude-desktop-rpm.repo" <<'REPOEOF'
+[claude-desktop-rpm]
+name=Claude Desktop RPM (unofficial, cpm2608)
+baseurl=https://cpm2608.github.io/claude-desktop-rpm/rpm/$basearch
+enabled=1
+gpgcheck=1
+repo_gpgcheck=1
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-claude-desktop-rpm
+REPOEOF
+    chmod 644 "${EXTRACTED_DIR}/etc/yum.repos.d/claude-desktop-rpm.repo"
+fi
+
 echo "==> Building RPM for ${RPM_ARCH}..." >&2
 rpmbuild -bb "${SPEC_FILE}" \
     --target "${RPM_ARCH}" \
