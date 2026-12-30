@@ -1,60 +1,52 @@
 # claude-desktop-rpm
 
-Reempaquetado **no oficial** de [Claude Desktop para Linux](https://code.claude.com/docs/es/desktop-linux) en formato `.rpm` para **Fedora** (`x86_64` y `aarch64`).
-
-El script descarga los binarios directamente desde el repositorio APT oficial de Anthropic (`https://downloads.claude.ai/claude-desktop/apt/stable`), verifica la firma **GPG** (`31DD DE24 DDFA B679 F42D 7BD2 BAA9 29FF 1A7E CACE`) y los checksums **SHA-256** antes de extraer el `.deb` sin modificarlo y construir el paquete `.rpm`.
+Reempaquetado **no oficial** de [Claude Desktop para Linux](https://code.claude.com/docs/es/desktop-linux) en formato `.rpm` firmado con GPG para **Fedora** (`x86_64` y `aarch64`), con repositorio **DNF** alojado en GitHub Pages para recibir actualizaciones con `sudo dnf update`.
 
 > **Aviso:** Este proyecto no está afiliado ni respaldado por Anthropic. Claude Desktop es software propietario sujeto a los términos de servicio de Anthropic.
 
-## Instalación en Fedora (desde GitHub Releases)
-
-1. Descarga el `.rpm` correspondiente a tu arquitectura (`x86_64` o `aarch64`) y `SHA256SUMS.txt` desde la pestaña **Releases**.
-2. (Opcional) Verifica la integridad:
-   ```bash
-   sha256sum -c --ignore-missing SHA256SUMS.txt
-   ```
-3. Instala con `dnf`:
-   ```bash
-   sudo dnf install ./claude-desktop-*.rpm
-   ```
-
-## Compilar el `.rpm` localmente
-
-Instala las dependencias de empaquetado en Fedora:
+## Instalación en Fedora (con actualizaciones por `dnf update`)
 
 ```bash
-sudo dnf install rpm-build binutils tar gzip gnupg2 curl python3
+sudo rpm --import https://cpm2608.github.io/claude-desktop-rpm/gpg-key.asc
+sudo tee /etc/yum.repos.d/claude-desktop-rpm.repo <<'EOF'
+[claude-desktop-rpm]
+name=Claude Desktop RPM (unofficial, cpm2608)
+baseurl=https://cpm2608.github.io/claude-desktop-rpm/rpm/$basearch
+enabled=1
+gpgcheck=1
+repo_gpgcheck=1
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-claude-desktop-rpm
+EOF
+sudo dnf install claude-desktop
 ```
 
-Ejecuta el script de compilación:
+Una vez instalado, `sudo dnf update` detectará e instalará las nuevas versiones automáticamente.
+
+## Instalación directa desde Releases
+
+Si descargas el `.rpm` desde la pestaña **Releases**:
 
 ```bash
-chmod +x scripts/build-rpm.sh
-./scripts/build-rpm.sh --arch x86_64 --out-dir dist
+sudo rpm --import https://cpm2608.github.io/claude-desktop-rpm/gpg-key.asc
+sudo dnf install ./claude-desktop-*.rpm
 ```
 
-El `.rpm` generado quedará en `dist/`.
+El propio paquete incluye el archivo `/etc/yum.repos.d/claude-desktop-rpm.repo` y la clave pública `/etc/pki/rpm-gpg/RPM-GPG-KEY-claude-desktop-rpm`.
 
-Para comprobar únicamente la última versión publicada por Anthropic:
+## Verificación de firmas
 
-```bash
-./scripts/build-rpm.sh --check-only
-```
+- **Upstream (Anthropic APT):** clave GPG `31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE` y verificación SHA-256 antes de empaquetar.
+- **Repositorio RPM (`cpm2608`):** clave GPG `12C3E44C41013CA20DB4CF861C45BC5EBD5C57A8` (`gpgcheck=1` y `repo_gpgcheck=1`).
 
-## Actualización automática con GitHub Actions
+## Actualización automática
 
 El workflow [`.github/workflows/build-rpm.yml`](.github/workflows/build-rpm.yml):
 
-- Revisa diariamente (`08:00 UTC`) la última versión en el repositorio APT de Anthropic.
-- Si existe una versión nueva sin Release asociado, compila los paquetes `.rpm` para `x86_64` y `aarch64` dentro de un contenedor `fedora:latest`.
-- Publica automáticamente un GitHub Release (`v<versión>`) con los archivos `.rpm` y `SHA256SUMS.txt`.
-
-## Estructura del proyecto
-
-- [`claude-desktop.spec`](claude-desktop.spec): Especificación RPM (dependencias Fedora, permisos de `chrome-sandbox`, actualización de iconos/desktop database).
-- [`scripts/build-rpm.sh`](scripts/build-rpm.sh): Descarga verificada (GPG + SHA-256), extracción del `.deb` y ejecución de `rpmbuild`.
-- [`.github/workflows/build-rpm.yml`](.github/workflows/build-rpm.yml): CI/CD para compilación y publicación automática de Releases.
+1. Revisa diariamente (`08:00 UTC`) la última versión en el repo APT de Anthropic.
+2. Si hay una versión nueva, compila los `.rpm` para `x86_64` y `aarch64` en contenedores `fedora:latest`.
+3. Firma los `.rpm` y genera la metadata `repodata/` firmada con `createrepo_c`.
+4. Publica el **GitHub Release** y despliega el repositorio DNF en **GitHub Pages**.
 
 ## Licencia
 
-Los scripts y archivos de empaquetado de este repositorio están bajo licencia [MIT](LICENSE).
+Los scripts y archivos de empaquetado están bajo licencia [MIT](LICENSE).
