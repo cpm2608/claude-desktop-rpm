@@ -212,10 +212,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: "v${{ needs.check-version.outputs.version }}"
         run: |
-          if gh release view "${TAG}" >/dev/null 2>&1; then
-            gh release upload "${TAG}" dist/*.rpm dist/SHA256SUMS.txt --clobber
+          if gh release view "${TAG}" -R "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" dist/*.rpm dist/SHA256SUMS.txt --clobber -R "${{ github.repository }}"
           else
-            gh release create "${TAG}" dist/*.rpm dist/SHA256SUMS.txt \
+            gh release create "${TAG}" dist/*.rpm dist/SHA256SUMS.txt -R "${{ github.repository }}" \
               --title "Claude Desktop ${TAG} (RPM)" \
               --notes "Unofficial GPG-signed RPM repackaging of Anthropic's official Claude Desktop \`${{ needs.check-version.outputs.version }}\` \`.deb\` release for Fedora (\`x86_64\`)."
           fi
