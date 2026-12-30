@@ -114,14 +114,33 @@ fi
 gpg --batch --import "${KEY_FILE}" >/dev/null 2>&1
 
 echo "==> Fetching and verifying APT release metadata..." >&2
-INRELEASE_FILE="${WORK_DIR}/InRelease"
-if curl -fsSL "${REPO_BASE}/dists/stable/InRelease" -o "${INRELEASE_FILE}"; then
-    gpg --batch --verify "${INRELEASE_FILE}" >&2
-elif curl -fsSL "${REPO_BASE}/dists/stable/Release" -o "${WORK_DIR}/Release"     && curl -fsSL "${REPO_BASE}/dists/stable/Release.gpg" -o "${WORK_DIR}/Release.gpg"; then
-    gpg --batch --verify "${WORK_DIR}/Release.gpg" "${WORK_DIR}/Release" >&2
-    INRELEASE_FILE="${WORK_DIR}/Release"
-else
-    echo "Failed to fetch InRelease or Release+Release.gpg from ${REPO_BASE}/dists/stable/" >&2
+INRELEASE_FILE=""
+if curl -fsSL "${REPO_BASE}/dists/stable/Release" -o "${WORK_DIR}/Release"     && curl -fsSL "${REPO_BASE}/dists/stable/Release.gpg" -o "${WORK_DIR}/Release.gpg"; then
+    echo "==> Verifying Release + Release.gpg..." >&2
+    if gpg --batch --verify "${WORK_DIR}/Release.gpg" "${WORK_DIR}/Release" >&2; then
+        INRELEASE_FILE="${WORK_DIR}/Release"
+    else
+        echo "==> Release.gpg verification failed, trying InRelease..." >&2
+    fi
+fi
+
+if [[ -z "${INRELEASE_FILE}" ]]; then
+    if curl -fsSL "${REPO_BASE}/dists/stable/InRelease" -o "${WORK_DIR}/InRelease"; then
+        echo "==> Verifying InRelease..." >&2
+        if command -v gpgv >/dev/null 2>&1; then
+            gpg --batch --export "${EXPECTED_FPR}" > "${WORK_DIR}/trusted.gpg"
+            if gpgv --keyring "${WORK_DIR}/trusted.gpg" "${WORK_DIR}/InRelease" >&2; then
+                INRELEASE_FILE="${WORK_DIR}/InRelease"
+            fi
+        fi
+        if [[ -z "${INRELEASE_FILE}" ]] && gpg --batch --verify "${WORK_DIR}/InRelease" >&2; then
+            INRELEASE_FILE="${WORK_DIR}/InRelease"
+        fi
+    fi
+fi
+
+if [[ -z "${INRELEASE_FILE}" ]]; then
+    echo "Failed to verify APT release metadata (Release+Release.gpg and InRelease)" >&2
     exit 1
 fi
 
