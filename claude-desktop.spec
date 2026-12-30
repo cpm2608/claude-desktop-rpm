@@ -50,7 +50,8 @@ Requires:       xdg-utils
 Recommends:     libappindicator-gtk3
 Recommends:     libnotify
 Recommends:     libsecret
-Recommends:     gnome-keyring
+# Do not recommend gnome-keyring: on KDE Plasma it hijacks org.freedesktop.secrets
+# from ksecretd/KWallet and breaks access to existing wallet keys.
 
 %description
 Unofficial RPM repackaging of Anthropic's official Claude Desktop .deb release
@@ -141,5 +142,6 @@ fi
 
 %changelog
 * Wed Dec 30 2026 Packager <179247908+cpm2608@users.noreply.github.com> - %{pkg_version}-%{pkg_release}
+- Remove Recommends: gnome-keyring so Fedora KDE keeps using ksecretd/KWallet for org.freedesktop.secrets.
 - Avoid claiming ownership of system directories (/usr/bin, /usr/lib, etc.) to fix filesystem package conflicts on Fedora.
 - Automated repackage from Anthropic's official Debian repository with signed DNF repo integration.
