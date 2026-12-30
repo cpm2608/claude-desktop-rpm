@@ -1,6 +1,6 @@
 # claude-desktop-rpm
 
-Reempaquetado **no oficial** de [Claude Desktop para Linux](https://code.claude.com/docs/es/desktop-linux) en formato `.rpm` firmado con GPG para **Fedora** (`x86_64` y `aarch64`), con repositorio **DNF** alojado en GitHub Pages para recibir actualizaciones con `sudo dnf update`.
+Reempaquetado **no oficial** de [Claude Desktop para Linux](https://code.claude.com/docs/es/desktop-linux) en formato `.rpm` firmado con GPG para **Fedora** (`x86_64`), con repositorio **DNF** alojado en GitHub Pages para recibir actualizaciones con `sudo dnf update`.
 
 > **Aviso:** Este proyecto no está afiliado ni respaldado por Anthropic. Claude Desktop es software propietario sujeto a los términos de servicio de Anthropic.
 
@@ -43,8 +43,8 @@ El propio paquete incluye el archivo `/etc/yum.repos.d/claude-desktop-rpm.repo` 
 El workflow [`.github/workflows/build-rpm.yml`](.github/workflows/build-rpm.yml):
 
 1. Revisa diariamente (`08:00 UTC`) la última versión en el repo APT de Anthropic.
-2. Si hay una versión nueva, compila los `.rpm` para `x86_64` y `aarch64` en contenedores `fedora:latest`.
-3. Firma los `.rpm` y genera la metadata `repodata/` firmada con `createrepo_c`.
+2. Si hay una versión nueva, compila el `.rpm` para `x86_64` en un contenedor `fedora:latest`.
+3. Firma el `.rpm` y genera la metadata `repodata/` firmada con `createrepo_c`.
 4. Publica el **GitHub Release** y despliega el repositorio DNF en **GitHub Pages**.
 
 ## Licencia
