@@ -77,8 +77,46 @@ cp -a %{source_dir}/* %{buildroot}/
 # Ensure chrome-sandbox has the SUID bit if present (required by Electron sandbox)
 find %{buildroot} -type f -name "chrome-sandbox" -exec chmod 4755 {} +
 
-%files
-/*
+# Build %files list without claiming ownership of Fedora system directories
+# (prevents conflicts with the 'filesystem' package on /usr/bin, /usr/lib, etc.)
+python3 - <<'GENFILES'
+import os
+
+buildroot = os.path.abspath("%{buildroot}")
+out_path = os.path.abspath("%{_builddir}/files.list")
+
+skip_dirs = {
+    "/", "/etc", "/etc/pki", "/etc/pki/rpm-gpg", "/etc/yum.repos.d",
+    "/opt", "/usr", "/usr/bin", "/usr/lib", "/usr/lib64",
+    "/usr/share", "/usr/share/applications", "/usr/share/doc",
+    "/usr/share/icons", "/usr/share/icons/hicolor", "/usr/share/licenses",
+    "/usr/share/lintian", "/usr/share/lintian/overrides",
+    "/usr/share/man", "/usr/share/metainfo", "/usr/share/pixmaps",
+}
+
+def quote_rpm(path: str) -> str:
+    return '"' + path.replace('\\', '\\\\').replace('"', '\\"').replace('%', '%%') + '"'
+
+lines = []
+for root, dirs, files in os.walk(buildroot, topdown=True):
+    rel_root = "/" + os.path.relpath(root, buildroot).lstrip(".")
+    rel_root = rel_root.rstrip("/") or "/"
+    for d in sorted(dirs):
+        full = os.path.join(root, d)
+        rel = os.path.join(rel_root, d)
+        if os.path.islink(full):
+            lines.append(quote_rpm(rel))
+        elif rel not in skip_dirs and (rel.startswith("/usr/lib/") or rel.startswith("/opt/")):
+            lines.append("%dir " + quote_rpm(rel))
+    for f in sorted(files):
+        rel = os.path.join(rel_root, f)
+        lines.append(quote_rpm(rel))
+
+with open(out_path, "w", encoding="utf-8") as fh:
+    fh.write("\n".join(lines) + "\n")
+GENFILES
+
+%files -f %{_builddir}/files.list
 
 %post
 if [ -f /etc/pki/rpm-gpg/RPM-GPG-KEY-claude-desktop-rpm ] && [ -x /usr/bin/rpm ]; then
@@ -103,4 +141,5 @@ fi
 
 %changelog
 * Wed Dec 30 2026 Packager <179247908+cpm2608@users.noreply.github.com> - %{pkg_version}-%{pkg_release}
+- Avoid claiming ownership of system directories (/usr/bin, /usr/lib, etc.) to fix filesystem package conflicts on Fedora.
 - Automated repackage from Anthropic's official Debian repository with signed DNF repo integration.
