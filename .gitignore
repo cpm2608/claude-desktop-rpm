@@ -1,0 +1,13 @@
+# Build artifacts and downloaded packages
+build/
+dist/
+*.rpm
+*.deb
+*.asc
+*.gpg
+*.tar.gz
+*.tar.xz
+*.tar.zst
+SHA256SUMS.txt
+__pycache__/
+.DS_Store

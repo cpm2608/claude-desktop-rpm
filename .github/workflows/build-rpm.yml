@@ -1,0 +1,117 @@
+name: Build and Release Claude Desktop RPM
+
+on:
+  schedule:
+    # Check daily at 08:00 UTC
+    - cron: "0 8 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Force rebuild even if release already exists"
+        required: false
+        type: boolean
+        default: false
+  push:
+    branches:
+      - main
+    paths:
+      - "claude-desktop.spec"
+      - "scripts/build-rpm.sh"
+      - ".github/workflows/build-rpm.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  check-version:
+    name: Check upstream version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      should_build: ${{ steps.check.outputs.should_build }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check latest upstream version from Anthropic APT repo
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE_BUILD: ${{ github.event.inputs.force == 'true' || github.event_name == 'push' }}
+        run: |
+          chmod +x scripts/build-rpm.sh
+          VERSION="$(./scripts/build-rpm.sh --arch x86_64 --check-only)"
+          echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
+          echo "Upstream version: ${VERSION}"
+
+          if [[ "${FORCE_BUILD}" == "true" ]]; then
+            echo "should_build=true" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
+          if gh release view "v${VERSION}" >/dev/null 2>&1; then
+            echo "Release v${VERSION} already exists; skipping build."
+            echo "should_build=false" >> "${GITHUB_OUTPUT}"
+          else
+            echo "Release v${VERSION} does not exist yet; proceeding with build."
+            echo "should_build=true" >> "${GITHUB_OUTPUT}"
+          fi
+
+  build:
+    name: Build RPM (${{ matrix.arch }})
+    needs: check-version
+    if: needs.check-version.outputs.should_build == 'true'
+    runs-on: ubuntu-latest
+    container: fedora:latest
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86_64, aarch64]
+    steps:
+      - name: Install build dependencies
+        run: dnf install -y --setopt=install_weak_deps=False rpm-build binutils tar gzip gnupg2 curl python3 findutils gawk coreutils
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build RPM for ${{ matrix.arch }}
+        run: |
+          chmod +x scripts/build-rpm.sh
+          ./scripts/build-rpm.sh --arch "${{ matrix.arch }}" --out-dir dist
+
+      - name: Upload RPM artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rpm-${{ matrix.arch }}
+          path: dist/*.rpm
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: [check-version, build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all RPM artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        run: |
+          cd dist
+          sha256sum *.rpm > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: "v${{ needs.check-version.outputs.version }}"
+        run: |
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" dist/*.rpm dist/SHA256SUMS.txt --clobber
+          else
+            gh release create "${TAG}" dist/*.rpm dist/SHA256SUMS.txt \
+              --title "Claude Desktop ${TAG} (RPM)" \
+              --notes "Unofficial RPM repackaging of Anthropic's official Claude Desktop \`${{ needs.check-version.outputs.version }}\` \`.deb\` release for Fedora (\`x86_64\` and \`aarch64\`)."
+          fi
