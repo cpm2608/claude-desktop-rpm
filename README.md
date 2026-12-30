@@ -7,7 +7,8 @@ Reempaquetado **no oficial** de [Claude Desktop para Linux](https://code.claude.
 ## Instalación en Fedora (con actualizaciones por `dnf update`)
 
 ```bash
-sudo rpm --import https://cpm2608.github.io/claude-desktop-rpm/gpg-key.asc
+sudo curl -fsSLo /etc/pki/rpm-gpg/RPM-GPG-KEY-claude-desktop-rpm https://cpm2608.github.io/claude-desktop-rpm/gpg-key.asc
+sudo rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-claude-desktop-rpm
 sudo tee /etc/yum.repos.d/claude-desktop-rpm.repo <<'EOF'
 [claude-desktop-rpm]
 name=Claude Desktop RPM (unofficial, cpm2608)
@@ -17,7 +18,7 @@ gpgcheck=1
 repo_gpgcheck=1
 gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-claude-desktop-rpm
 EOF
-sudo dnf install claude-desktop
+sudo dnf install --refresh claude-desktop
 ```
 
 Una vez instalado, `sudo dnf update` detectará e instalará las nuevas versiones automáticamente.
@@ -27,7 +28,8 @@ Una vez instalado, `sudo dnf update` detectará e instalará las nuevas versione
 Si descargas el `.rpm` desde la pestaña **Releases**:
 
 ```bash
-sudo rpm --import https://cpm2608.github.io/claude-desktop-rpm/gpg-key.asc
+sudo curl -fsSLo /etc/pki/rpm-gpg/RPM-GPG-KEY-claude-desktop-rpm https://cpm2608.github.io/claude-desktop-rpm/gpg-key.asc
+sudo rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-claude-desktop-rpm
 sudo dnf install ./claude-desktop-*.rpm
 ```
 
