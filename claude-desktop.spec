@@ -60,6 +60,9 @@ The upstream binary is extracted unmodified from Anthropic's signed APT
 repository (https://downloads.claude.ai/claude-desktop/apt/stable) after GPG
 and SHA-256 verification.
 
+Also configures the signed GitHub Pages DNF repository so future updates are
+delivered automatically via 'sudo dnf update'.
+
 %prep
 # Nothing to unpack; source_dir is pre-extracted by scripts/build-rpm.sh
 
@@ -78,6 +81,9 @@ find %{buildroot} -type f -name "chrome-sandbox" -exec chmod 4755 {} +
 /*
 
 %post
+if [ -f /etc/pki/rpm-gpg/RPM-GPG-KEY-claude-desktop-rpm ] && [ -x /usr/bin/rpm ]; then
+    /usr/bin/rpm --import /etc/pki/rpm-gpg/RPM-GPG-KEY-claude-desktop-rpm >/dev/null 2>&1 || true
+fi
 if [ -x /usr/bin/update-desktop-database ]; then
     /usr/bin/update-desktop-database -q /usr/share/applications || true
 fi
@@ -96,5 +102,5 @@ if [ $1 -eq 0 ]; then
 fi
 
 %changelog
-* Wed Dec 30 2026 Packager <noreply@example.com> - %{pkg_version}-%{pkg_release}
-- Automated repackage from Anthropic's official Debian repository.
+* Wed Dec 30 2026 Packager <179247908+cpm2608@users.noreply.github.com> - %{pkg_version}-%{pkg_release}
+- Automated repackage from Anthropic's official Debian repository with signed DNF repo integration.
