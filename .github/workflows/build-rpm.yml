@@ -17,10 +17,13 @@ on:
     paths:
       - "claude-desktop.spec"
       - "scripts/build-rpm.sh"
+      - "gpg-key.asc"
       - ".github/workflows/build-rpm.yml"
 
 permissions:
   contents: write
+  pages: write
+  id-token: write
 
 jobs:
   check-version:
@@ -86,22 +89,127 @@ jobs:
           path: dist/*.rpm
           if-no-files-found: error
 
-  release:
-    name: Publish GitHub Release
+  sign-and-repo:
+    name: Sign RPMs and build DNF repo
     needs: [check-version, build]
     runs-on: ubuntu-latest
+    container: fedora:latest
     steps:
+      - name: Install signing and repo tools
+        run: dnf install -y --setopt=install_weak_deps=False rpm-sign createrepo_c gnupg2 coreutils findutils
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
       - name: Download all RPM artifacts
         uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
 
-      - name: Generate SHA256SUMS.txt
+      - name: Sign RPMs and generate signed DNF repository
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_KEY_FPR: ${{ secrets.GPG_KEY_FPR }}
+          VERSION: ${{ needs.check-version.outputs.version }}
         run: |
-          cd dist
-          sha256sum *.rpm > SHA256SUMS.txt
-          cat SHA256SUMS.txt
+          set -euo pipefail
+          if [[ -z "${GPG_PRIVATE_KEY}" || -z "${GPG_KEY_FPR}" ]]; then
+            echo "Missing GPG_PRIVATE_KEY or GPG_KEY_FPR repository secrets!" >&2
+            exit 1
+          fi
+
+          GNUPGHOME="$(mktemp -d)"
+          chmod 700 "${GNUPGHOME}"
+          export GNUPGHOME
+          trap 'rm -rf "${GNUPGHOME}"' EXIT
+
+          printf '%s\n' "${GPG_PRIVATE_KEY}" | gpg --batch --import
+
+          # Sign every RPM package
+          rpm --define "_gpg_name ${GPG_KEY_FPR}" \
+              --define "_gpg_sign_cmd_extra_args --batch --pinentry-mode loopback --no-tty" \
+              --addsign dist/*.rpm
+
+          # Generate SHA256 checksums of signed RPMs
+          (
+            cd dist
+            sha256sum *.rpm > SHA256SUMS.txt
+            cat SHA256SUMS.txt
+          )
+
+          # Build GitHub Pages DNF repository structure
+          rm -rf site
+          mkdir -p site/rpm/x86_64 site/rpm/aarch64
+          cp -f gpg-key.asc site/gpg-key.asc
+
+          cp -f dist/*.x86_64.rpm site/rpm/x86_64/
+          cp -f dist/*.aarch64.rpm site/rpm/aarch64/
+
+          for arch in x86_64 aarch64; do
+            createrepo_c "site/rpm/${arch}"
+            gpg --batch --pinentry-mode loopback --no-tty --yes \
+                --default-key "${GPG_KEY_FPR}" \
+                --detach-sign --armor \
+                "site/rpm/${arch}/repodata/repomd.xml"
+          done
+
+          cat > site/index.html <<HTML
+          <!doctype html>
+          <html lang="es">
+          <head>
+            <meta charset="utf-8">
+            <title>claude-desktop-rpm (DNF Repository)</title>
+            <style>
+              body { font-family: system-ui, sans-serif; max-width: 760px; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
+              pre { background: #1e1e1e; color: #f0f0f0; padding: 1rem; border-radius: 8px; overflow-x: auto; }
+            </style>
+          </head>
+          <body>
+            <h1>claude-desktop-rpm (repositorio DNF firmado)</h1>
+            <p>Repositorio no oficial de Claude Desktop para Fedora (<code>x86_64</code> y <code>aarch64</code>). Última versión publicada: <strong>${VERSION}</strong>.</p>
+            <h2>Instalar en Fedora</h2>
+            <pre><code>sudo rpm --import https://cpm2608.github.io/claude-desktop-rpm/gpg-key.asc
+          sudo tee /etc/yum.repos.d/claude-desktop-rpm.repo &lt;&lt;'EOF'
+          [claude-desktop-rpm]
+          name=Claude Desktop RPM (unofficial, cpm2608)
+          baseurl=https://cpm2608.github.io/claude-desktop-rpm/rpm/\$basearch
+          enabled=1
+          gpgcheck=1
+          repo_gpgcheck=1
+          gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-claude-desktop-rpm
+          EOF
+          sudo dnf install claude-desktop</code></pre>
+            <p>Una vez instalado, las actualizaciones llegarán automáticamente con <code>sudo dnf update</code>.</p>
+            <p>Huella GPG: <code>${GPG_KEY_FPR}</code></p>
+          </body>
+          </html>
+          HTML
+
+      - name: Upload signed RPMs artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: signed-rpms
+          path: |
+            dist/*.rpm
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  release:
+    name: Publish GitHub Release
+    needs: [check-version, sign-and-repo]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download signed RPM artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: signed-rpms
+          path: dist
 
       - name: Create or update GitHub Release
         env:
@@ -113,5 +221,17 @@ jobs:
           else
             gh release create "${TAG}" dist/*.rpm dist/SHA256SUMS.txt \
               --title "Claude Desktop ${TAG} (RPM)" \
-              --notes "Unofficial RPM repackaging of Anthropic's official Claude Desktop \`${{ needs.check-version.outputs.version }}\` \`.deb\` release for Fedora (\`x86_64\` and \`aarch64\`)."
+              --notes "Unofficial GPG-signed RPM repackaging of Anthropic's official Claude Desktop \`${{ needs.check-version.outputs.version }}\` \`.deb\` release for Fedora (\`x86_64\` and \`aarch64\`)."
           fi
+
+  deploy-pages:
+    name: Deploy signed DNF repo to GitHub Pages
+    needs: sign-and-repo
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
