@@ -25,6 +25,10 @@ permissions:
   pages: write
   id-token: write
 
+concurrency:
+  group: build-rpm-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   check-version:
     name: Check upstream version
@@ -61,15 +65,11 @@ jobs:
           fi
 
   build:
-    name: Build RPM (${{ matrix.arch }})
+    name: Build RPM (x86_64)
     needs: check-version
     if: needs.check-version.outputs.should_build == 'true'
     runs-on: ubuntu-latest
     container: fedora:latest
-    strategy:
-      fail-fast: false
-      matrix:
-        arch: [x86_64, aarch64]
     steps:
       - name: Install build dependencies
         run: dnf install -y --setopt=install_weak_deps=False rpm-build binutils tar gzip gnupg2 curl python3 findutils gawk coreutils
@@ -77,20 +77,20 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Build RPM for ${{ matrix.arch }}
+      - name: Build RPM for x86_64
         run: |
           chmod +x scripts/build-rpm.sh
-          ./scripts/build-rpm.sh --arch "${{ matrix.arch }}" --out-dir dist
+          ./scripts/build-rpm.sh --arch x86_64 --out-dir dist
 
       - name: Upload RPM artifact
         uses: actions/upload-artifact@v4
         with:
-          name: rpm-${{ matrix.arch }}
+          name: rpm-x86_64
           path: dist/*.rpm
           if-no-files-found: error
 
   sign-and-repo:
-    name: Sign RPMs and build DNF repo
+    name: Sign RPM and build DNF repo
     needs: [check-version, build]
     runs-on: ubuntu-latest
     container: fedora:latest
@@ -101,13 +101,13 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Download all RPM artifacts
+      - name: Download RPM artifact
         uses: actions/download-artifact@v4
         with:
+          name: rpm-x86_64
           path: dist
-          merge-multiple: true
 
-      - name: Sign RPMs and generate signed DNF repository
+      - name: Sign RPM and generate signed DNF repository
         env:
           GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
           GPG_KEY_FPR: ${{ secrets.GPG_KEY_FPR }}
@@ -126,33 +126,29 @@ jobs:
 
           printf '%s\n' "${GPG_PRIVATE_KEY}" | gpg --batch --import
 
-          # Sign every RPM package
+          # Sign the RPM package
           rpm --define "_gpg_name ${GPG_KEY_FPR}" \
               --define "_gpg_sign_cmd_extra_args --batch --pinentry-mode loopback --no-tty" \
               --addsign dist/*.rpm
 
-          # Generate SHA256 checksums of signed RPMs
+          # Generate SHA256 checksum
           (
             cd dist
             sha256sum *.rpm > SHA256SUMS.txt
             cat SHA256SUMS.txt
           )
 
-          # Build GitHub Pages DNF repository structure
+          # Build GitHub Pages DNF repository (x86_64)
           rm -rf site
-          mkdir -p site/rpm/x86_64 site/rpm/aarch64
+          mkdir -p site/rpm/x86_64
           cp -f gpg-key.asc site/gpg-key.asc
-
           cp -f dist/*.x86_64.rpm site/rpm/x86_64/
-          cp -f dist/*.aarch64.rpm site/rpm/aarch64/
 
-          for arch in x86_64 aarch64; do
-            createrepo_c "site/rpm/${arch}"
-            gpg --batch --pinentry-mode loopback --no-tty --yes \
-                --default-key "${GPG_KEY_FPR}" \
-                --detach-sign --armor \
-                "site/rpm/${arch}/repodata/repomd.xml"
-          done
+          createrepo_c site/rpm/x86_64
+          gpg --batch --pinentry-mode loopback --no-tty --yes \
+              --default-key "${GPG_KEY_FPR}" \
+              --detach-sign --armor \
+              site/rpm/x86_64/repodata/repomd.xml
 
           cat > site/index.html <<HTML
           <!doctype html>
@@ -167,7 +163,7 @@ jobs:
           </head>
           <body>
             <h1>claude-desktop-rpm (repositorio DNF firmado)</h1>
-            <p>Repositorio no oficial de Claude Desktop para Fedora (<code>x86_64</code> y <code>aarch64</code>). Última versión publicada: <strong>${VERSION}</strong>.</p>
+            <p>Repositorio no oficial de Claude Desktop para Fedora (<code>x86_64</code>). Última versión publicada: <strong>${VERSION}</strong>.</p>
             <h2>Instalar en Fedora</h2>
             <pre><code>sudo rpm --import https://cpm2608.github.io/claude-desktop-rpm/gpg-key.asc
           sudo tee /etc/yum.repos.d/claude-desktop-rpm.repo &lt;&lt;'EOF'
@@ -186,7 +182,7 @@ jobs:
           </html>
           HTML
 
-      - name: Upload signed RPMs artifact
+      - name: Upload signed RPM artifact
         uses: actions/upload-artifact@v4
         with:
           name: signed-rpms
@@ -205,7 +201,7 @@ jobs:
     needs: [check-version, sign-and-repo]
     runs-on: ubuntu-latest
     steps:
-      - name: Download signed RPM artifacts
+      - name: Download signed RPM artifact
         uses: actions/download-artifact@v4
         with:
           name: signed-rpms
@@ -221,7 +217,7 @@ jobs:
           else
             gh release create "${TAG}" dist/*.rpm dist/SHA256SUMS.txt \
               --title "Claude Desktop ${TAG} (RPM)" \
-              --notes "Unofficial GPG-signed RPM repackaging of Anthropic's official Claude Desktop \`${{ needs.check-version.outputs.version }}\` \`.deb\` release for Fedora (\`x86_64\` and \`aarch64\`)."
+              --notes "Unofficial GPG-signed RPM repackaging of Anthropic's official Claude Desktop \`${{ needs.check-version.outputs.version }}\` \`.deb\` release for Fedora (\`x86_64\`)."
           fi
 
   deploy-pages:
